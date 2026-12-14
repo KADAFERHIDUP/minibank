@@ -32,9 +32,13 @@ public class TransferService {
     }
 
     public Result transfer(UUID userId, String key, TransferRequest req, String ip) {
-        pins.verify(userId, req.pin(), ip);
         String hash = IdempotencyService.hash("TRANSFER", req.fromAccount(), req.toAccount(), plain(req.amount()),
                 String.valueOf(req.description()));
+        var done = idempotency.replayIfDone(userId, key, hash);
+        if (done.isPresent()) {
+            return done.get();
+        }
+        pins.verify(userId, req.pin(), ip);
         return idempotency.execute(userId, key, hash, txId -> money.transfer(txId, userId, key, hash,
                 req.fromAccount(), req.toAccount(), req.amount(), req.description(), ip));
     }

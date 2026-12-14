@@ -46,6 +46,13 @@ public class AuthController {
         return auth.login(req, CurrentUser.ip(http));
     }
 
+    @PostMapping("/auth/logout")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary = "Keluar: token yang dipakai langsung tidak berlaku lagi")
+    public void logout(@AuthenticationPrincipal Jwt jwt, HttpServletRequest http) {
+        auth.logout(jwt, CurrentUser.ip(http));
+    }
+
     @GetMapping("/me")
     @Operation(summary = "Profil pengguna yang sedang login")
     public ProfileResponse me(@AuthenticationPrincipal Jwt jwt) {

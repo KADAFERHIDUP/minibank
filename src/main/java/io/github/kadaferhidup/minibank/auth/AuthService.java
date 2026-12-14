@@ -14,6 +14,7 @@ import io.github.kadaferhidup.minibank.user.Role;
 import io.github.kadaferhidup.minibank.user.User;
 import io.github.kadaferhidup.minibank.user.UserRepository;
 import java.util.UUID;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,9 +32,11 @@ public class AuthService {
     private final JwtService jwt;
     private final LoginAttemptGuard guard;
     private final AuditService audit;
+    private final TokenDenylist denylist;
 
     public AuthService(UserRepository users, PasswordEncoder encoder, PinService pins, AccountService accounts,
-                       JwtService jwt, LoginAttemptGuard guard, AuditService audit) {
+                       JwtService jwt, LoginAttemptGuard guard, AuditService audit, TokenDenylist denylist) {
+        this.denylist = denylist;
         this.users = users;
         this.encoder = encoder;
         this.pins = pins;
@@ -70,6 +73,11 @@ public class AuthService {
         guard.reset(email);
         audit.log(user.getId(), "LOGIN", email, ip, null);
         return jwt.issue(user);
+    }
+
+    public void logout(Jwt token, String ip) {
+        denylist.revoke(token.getId(), token.getExpiresAt());
+        audit.log(UUID.fromString(token.getSubject()), "LOGOUT", null, ip, null);
     }
 
     @Transactional(readOnly = true)

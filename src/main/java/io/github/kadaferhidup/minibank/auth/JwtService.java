@@ -4,6 +4,7 @@ import io.github.kadaferhidup.minibank.config.BankProperties;
 import io.github.kadaferhidup.minibank.user.User;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.UUID;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.JwsHeader;
 import org.springframework.security.oauth2.jwt.JwtClaimsSet;
@@ -30,6 +31,7 @@ public class JwtService {
         JwtClaimsSet claims = JwtClaimsSet.builder()
                 .issuer(props.jwt().issuer())
                 .subject(user.getId().toString())
+                .id(UUID.randomUUID().toString())
                 .issuedAt(now)
                 .expiresAt(exp)
                 .claim("role", user.getRole().name())

@@ -28,7 +28,8 @@
     flow: null,
   };
 
-  const LIMITS = { min: 10000, maxTx: 50000000, daily: 100000000 };
+  // angka cadangan; nilai sebenarnya diambil dari /api/limits setelah login
+  const LIMITS = { min: 10000, maxTx: 50000000, daily: 100000000, maxAccounts: 3 };
 
   /* ---------- ikon (garis, 24px) ---------- */
   const P = {
@@ -96,7 +97,12 @@
     }
     const text = await res.text();
     let data = null;
-    try { data = text ? JSON.parse(text) : null; } catch { data = null; }
+    let parsed = true;
+    try { data = text ? JSON.parse(text) : null; } catch { data = null; parsed = false; }
+    if (res.ok && !parsed) {
+      // halaman HTML dari hosting (misalnya server sedang bangun), bukan jawaban MiniBank
+      throw new ApiError(0, 'NETWORK', 'Server sedang bersiap. Tunggu sebentar lalu coba lagi.');
+    }
     if (!res.ok) {
       if (res.status === 401 && S.token && !path.startsWith('/api/auth/')) {
         logout(DEFAULT_MSG[401]);
@@ -106,6 +112,18 @@
     }
     return { data, headers: res.headers, status: res.status };
   }
+
+  /**
+   * true kalau server sudah PASTI menolak permintaan uang ini (saldo kurang, limit, rekening beku, dsb),
+   * jadi aman memakai kunci idempotensi baru. Untuk error jaringan, 5xx dari server atau proxy, dan bentrok
+   * proses, statusnya belum pasti: transaksi bisa saja sudah tercatat, maka kunci lama WAJIB dipakai lagi
+   * supaya kirim ulang tidak memotong saldo dua kali.
+   */
+  const definitelyRejected = (err) => err.status >= 400 && err.status < 500
+    && !['CONCURRENT_UPDATE', 'TOO_MANY_ATTEMPTS', 'NETWORK'].includes(err.code);
+  const REUSED_MSG = 'Permintaan sebelumnya ternyata sudah tercatat dengan isi berbeda. Cek mutasi dulu sebelum mengirim lagi.';
+  const rejectMsg = (err) => (err.code === 'IDEMPOTENCY_KEY_REUSED' ? REUSED_MSG : err.message);
+  const UNSURE_MSG = 'Status transaksi belum pasti. Kirim ulang aman, saldo tidak akan terpotong dua kali.';
 
   /* ---------- toast ---------- */
   function toast(msg, type = 'ok') {
@@ -145,6 +163,10 @@
   /* ---------- sesi ---------- */
   function setToken(t) { S.token = t; store.set('mb.token', t); }
   function logout(msg) {
+    // cabut token di server juga (kalau masih berlaku); tidak ditunggu supaya keluar tetap cepat
+    if (S.token && !msg) {
+      fetch('/api/auth/logout', { method: 'POST', headers: { Authorization: 'Bearer ' + S.token } }).catch(() => {});
+    }
     setToken(null); S.me = null; S.accounts = []; S.flow = null;
     if (msg) toast(msg, 'err');
     location.hash = '#/';
@@ -152,7 +174,14 @@
   }
   async function loadMe() {
     S.me = (await api('/api/me')).data;
-    if (S.me.role === 'CUSTOMER') await loadAccounts();
+    if (S.me.role === 'CUSTOMER') {
+      await loadAccounts();
+      try {
+        const l = (await api('/api/limits')).data;
+        Object.assign(LIMITS, { min: Number(l.minTransfer), maxTx: Number(l.maxPerTransaction),
+          daily: Number(l.dailyTransfer), maxAccounts: l.maxAccountsPerUser });
+      } catch { /* tetap pakai angka cadangan */ }
+    }
   }
   async function loadAccounts() {
     S.accounts = (await api('/api/accounts')).data || [];
@@ -522,7 +551,7 @@
       </div>`;
     const rerender = () => viewTransfer(main);
     bindCard(main, rerender);
-    bindTabs(main, () => { if (F.step < 4) { F.recipient = null; F.step = 1; F.key = null; } rerender(); });
+    bindTabs(main, () => { if (F.step < 4) { F.recipient = null; F.step = 1; } rerender(); });
     const box = $('#step');
     if (F.step === 1) stepTujuan(box, a, rerender);
     if (F.step === 2) stepNominal(box, a, rerender);
@@ -611,7 +640,6 @@
       else if (v > LIMITS.maxTx) msg = `Maksimal ${rp(LIMITS.maxTx)} per transaksi`;
       else if (v > Number(a.balance)) msg = `Saldo tidak cukup. Saldo tersedia ${rp(a.balance)}`;
       if (msg) return showFieldErrors(f, { amount: msg });
-      if (v !== F.amount || f.note.value.trim() !== F.note) F.key = null; // isi berubah: kunci baru
       F.amount = v; F.note = f.note.value.trim(); F.step = 3;
       rerender();
     };
@@ -663,10 +691,10 @@
         busy(btn, false);
         f.pin.value = '';
         if (err.code === 'INVALID_PIN' || err.code === 'PIN_LOCKED') { showFieldErrors(f, { pin: err.message }); f.pin.focus(); return; }
-        if (err.code === 'NETWORK') { toast(err.message + ' Transfer ini aman dikirim ulang.', 'err'); return; }
+        if (!definitelyRejected(err)) { toast(err.message + ' ' + UNSURE_MSG, 'err'); return; }
         // ditolak aturan bank (saldo, limit, rekening dibekukan): kunci baru untuk percobaan berikutnya
         F.key = null;
-        toast(err.message, 'err');
+        toast(rejectMsg(err), 'err');
       }
     };
     f.pin.focus();
@@ -785,7 +813,7 @@
      Rekening & profil
      ===================================================================== */
   async function viewRekening(main) {
-    const max = 3;
+    const max = LIMITS.maxAccounts;
     main.innerHTML = `
       <div class="page-head">
         <h1 class="headline h-lg">Rekening<span class="sub">${S.accounts.length} dari ${max} rekening</span></h1>
@@ -906,9 +934,9 @@
           <div><b>${esc(data.ownerName)}</b><span>Saldo ${rp(data.account.balance)} · ${data.account.status === 'ACTIVE' ? 'Aktif' : 'Dibekukan'}</span></div></div>`;
       } catch (err) { showFieldErrors(f, { acc: err.message }); }
     };
-    f.acc.oninput = () => { f.acc.value = digits(f.acc.value).slice(0, 10); showFieldErrors(f, {}); key = uuid(); if (f.acc.value.length === 10) lookup(); else $('#who').innerHTML = ''; };
-    f.amount.oninput = () => { const v = Number(digits(f.amount.value).slice(0, 13)); f.amount.value = v ? nf.format(v) : ''; key = uuid(); };
-    $$('[data-v]', f).forEach((b) => { b.onclick = () => { f.amount.value = nf.format(Number(b.dataset.v)); key = uuid(); }; });
+    f.acc.oninput = () => { f.acc.value = digits(f.acc.value).slice(0, 10); showFieldErrors(f, {}); if (f.acc.value.length === 10) lookup(); else $('#who').innerHTML = ''; };
+    f.amount.oninput = () => { const v = Number(digits(f.amount.value).slice(0, 13)); f.amount.value = v ? nf.format(v) : ''; };
+    $$('[data-v]', f).forEach((b) => { b.onclick = () => { f.amount.value = nf.format(Number(b.dataset.v)); }; });
     f.onsubmit = async (e) => {
       e.preventDefault();
       const no = digits(f.acc.value), amount = Number(digits(f.amount.value));
@@ -932,8 +960,8 @@
         f.amount.value = ''; f.desc.value = ''; key = uuid();
         lookup(); verifyLedger();
       } catch (err) {
-        if (err.code !== 'NETWORK') key = uuid();
-        toast(err.message, 'err');
+        if (definitelyRejected(err)) { key = uuid(); toast(rejectMsg(err), 'err'); }
+        else toast(err.message + ' ' + UNSURE_MSG, 'err');
       } finally { busy(btn, false); }
     };
     f.acc.focus();

@@ -36,7 +36,7 @@ public class AdminService {
 
     @Transactional
     public AccountResponse freeze(UUID adminId, String number, String reason, String ip) {
-        Account a = customerAccount(number);
+        Account a = lockedCustomerAccount(number);
         a.freeze();
         audit.log(adminId, "ACCOUNT_FROZEN", number, ip, reason);
         return AccountResponse.of(a);
@@ -44,7 +44,7 @@ public class AdminService {
 
     @Transactional
     public AccountResponse unfreeze(UUID adminId, String number, String reason, String ip) {
-        Account a = customerAccount(number);
+        Account a = lockedCustomerAccount(number);
         a.unfreeze();
         audit.log(adminId, "ACCOUNT_UNFROZEN", number, ip, reason);
         return AccountResponse.of(a);
@@ -54,6 +54,16 @@ public class AdminService {
     public Page<AuditEntry> auditLogs(int page, int size) {
         return auditLogs.findAllByOrderByIdDesc(PageRequest.of(Math.max(page, 0), Math.min(Math.max(size, 1), 100)))
                 .map(AuditEntry::of);
+    }
+
+    /**
+     * Dikunci dulu (SELECT ... FOR UPDATE): kalau rekening sedang dipakai transfer, bekukan menunggu transfer
+     * selesai lalu berhasil, tidak gagal dengan bentrok versi.
+     */
+    private Account lockedCustomerAccount(String number) {
+        return accounts.lockByAccountNumber(number)
+                .filter(a -> !a.isInternal())
+                .orElseThrow(() -> new ApiException(ErrorCode.ACCOUNT_NOT_FOUND, "Rekening tidak ditemukan"));
     }
 
     private Account customerAccount(String number) {

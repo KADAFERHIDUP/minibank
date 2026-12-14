@@ -23,6 +23,11 @@ public interface AccountRepository extends JpaRepository<Account, UUID> {
     long countByOwnerId(UUID ownerId);
 
     /** Hanya id, sengaja tidak memuat entitas supaya data saldo baru dibaca setelah baris dikunci. */
+    /** Membaca satu rekening sambil mengunci barisnya, supaya bekukan/aktifkan antre dengan transfer yang berjalan. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select a from Account a where a.accountNumber = :number")
+    Optional<Account> lockByAccountNumber(@Param("number") String number);
+
     @Query("select a.id from Account a where a.accountNumber = :number")
     Optional<UUID> findIdByAccountNumber(@Param("number") String number);
 

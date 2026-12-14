@@ -1,6 +1,7 @@
 package io.github.kadaferhidup.minibank.config;
 
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
+import io.github.kadaferhidup.minibank.auth.TokenDenylist;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import javax.crypto.SecretKey;
@@ -13,6 +14,7 @@ import org.springframework.security.config.annotation.web.configuration.EnableWe
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
@@ -63,10 +65,12 @@ public class SecurityConfig {
     }
 
     @Bean
-    JwtDecoder jwtDecoder(SecretKey jwtKey, BankProperties props) {
+    JwtDecoder jwtDecoder(SecretKey jwtKey, BankProperties props, TokenDenylist denylist) {
         NimbusJwtDecoder decoder = NimbusJwtDecoder.withSecretKey(jwtKey).macAlgorithm(MacAlgorithm.HS256).build();
         // selain tanda tangan dan masa berlaku, token juga harus diterbitkan oleh MiniBank sendiri
-        decoder.setJwtValidator(JwtValidators.createDefaultWithIssuer(props.jwt().issuer()));
+        // dan belum dicabut lewat logout
+        decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
+                JwtValidators.createDefaultWithIssuer(props.jwt().issuer()), denylist));
         return decoder;
     }
 

@@ -126,9 +126,11 @@ Dokumentasi interaktif tersedia di `/swagger-ui.html` setelah aplikasi berjalan.
 |---|---|---|---|
 | POST | `/api/auth/register` | publik | Daftar, langsung dibukakan rekening tabungan |
 | POST | `/api/auth/login` | publik | Mendapat access token JWT (30 menit) |
+| POST | `/api/auth/logout` | login | Keluar; token langsung tidak berlaku lagi |
 | GET | `/api/me` | nasabah | Profil |
+| GET | `/api/limits` | login | Batas transfer dan jumlah rekening yang berlaku |
 | GET | `/api/accounts` | nasabah | Daftar rekening saya |
-| POST | `/api/accounts` | nasabah | Buka rekening tambahan (maks. 3) |
+| POST | `/api/accounts` | nasabah | Buka rekening tambahan (maks. 3; akun teller ditolak) |
 | GET | `/api/accounts/{nomor}` | pemilik | Detail dan saldo |
 | GET | `/api/accounts/{nomor}/inquiry` | nasabah | Cek nama pemilik rekening tujuan |
 | GET | `/api/accounts/{nomor}/statement?from=&to=&page=&size=` | pemilik | Mutasi (maks. 90 hari) |

@@ -49,6 +49,16 @@ public class IdempotencyService {
         }
     }
 
+    /**
+     * Hasil lama kalau kunci ini sudah pernah dipakai. Dipanggil sebelum PIN dicek: mengirim ulang transfer
+     * yang sudah berhasil hanya mengembalikan struknya, tidak memindahkan uang, jadi tetap harus bisa
+     * walaupun PIN sedang terkunci (misalnya nasabah salah PIN setelah koneksinya putus).
+     */
+    public Optional<Result> replayIfDone(UUID userId, String key, String requestHash) {
+        String k = validate(key);
+        return keys.findByUserIdAndKey(userId, k).map(stored -> replay(stored, requestHash));
+    }
+
     /** Dipanggil di dalam transaksi bisnis, sebelum uang dipindahkan. */
     @Transactional(propagation = Propagation.MANDATORY)
     public void claim(UUID userId, String key, String requestHash, UUID transactionId) {
