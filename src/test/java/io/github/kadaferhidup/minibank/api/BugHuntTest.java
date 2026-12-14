@@ -13,7 +13,8 @@ import java.util.concurrent.Future;
 import org.junit.jupiter.api.Test;
 
 /**
- * Tes pemburu bug: tiap tes menulis perilaku yang BENAR. Tes yang gagal berarti bug-nya nyata.
+ * Tes regresi untuk bug yang pernah ditemukan. Tiap tes menulis perilaku yang benar,
+ * supaya bug yang sama tidak muncul lagi.
  */
 class BugHuntTest extends IntegrationTest {
 
@@ -82,5 +83,58 @@ class BugHuntTest extends IntegrationTest {
         Resp replay = transfer(sender, k, receiver.account(), "100000", PIN);
         assertThat(replay.status()).as(replay.body().toString()).isEqualTo(200);
         assertThat(replay.headers().getFirst("Idempotent-Replayed")).isEqualTo("true");
+    }
+
+    /** Setelah logout, token yang sama tidak boleh dipakai lagi walaupun belum kedaluwarsa. */
+    @Test
+    void logoutRevokesTheToken() {
+        Customer c = newCustomer("Ahmad Umraithi");
+        assertThat(get("/api/me", c.token()).status()).isEqualTo(200);
+        assertThat(post("/api/auth/logout", null, c.token()).status()).isEqualTo(204);
+        assertThat(get("/api/me", c.token()).status()).isEqualTo(401);
+
+        Resp login = post("/api/auth/login", Map.of("email", c.email(), "password", PASSWORD), null);
+        assertThat(get("/api/me", login.body().path("accessToken").asText()).status()).isEqualTo(200);
+    }
+
+    /** Frontend dan aplikasi mobile membaca limit dari server, bukan menulis angkanya sendiri. */
+    @Test
+    void limitsComeFromServerConfig() {
+        Customer c = newCustomer("Ahmad Umraithi");
+        Resp r = get("/api/limits", c.token());
+        assertThat(r.status()).isEqualTo(200);
+        assertThat(r.body().path("minTransfer").decimalValue()).isEqualByComparingTo("10000");
+        assertThat(r.body().path("maxPerTransaction").decimalValue()).isEqualByComparingTo("50000000");
+        assertThat(r.body().path("dailyTransfer").decimalValue()).isEqualByComparingTo("100000000");
+        assertThat(r.body().path("maxAccountsPerUser").asInt()).isEqualTo(3);
+    }
+
+    /** Bekukan rekening yang sedang ramai transfer harus menunggu lalu berhasil, bukan gagal bentrok versi. */
+    @Test
+    void freezeWhileTransfersRunSucceeds() throws Exception {
+        Customer sender = newCustomer("Ahmad Umraithi");
+        Customer receiver = newCustomer("Ahmad Umraithi");
+        deposit(sender.account(), "5000000");
+        ExecutorService pool = Executors.newFixedThreadPool(6);
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<Integer>> transfers = new ArrayList<>();
+        for (int i = 0; i < 5; i++) {
+            transfers.add(pool.submit(() -> {
+                start.await();
+                return transfer(sender, key(), receiver.account(), "10000", PIN).status();
+            }));
+        }
+        Future<Resp> freeze = pool.submit(() -> {
+            start.await();
+            return post("/api/admin/accounts/" + sender.account() + "/freeze", Map.of("reason", "Uji bekukan"), adminToken());
+        });
+        start.countDown();
+        Resp frozen = freeze.get();
+        for (Future<Integer> f : transfers) {
+            assertThat(f.get()).isIn(201, 422);
+        }
+        pool.shutdown();
+        assertThat(frozen.status()).as(frozen.body().toString()).isEqualTo(200);
+        assertThat(get("/api/admin/ledger/verify", adminToken()).body().path("balanced").asBoolean()).isTrue();
     }
 }

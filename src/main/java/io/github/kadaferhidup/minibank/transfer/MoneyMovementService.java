@@ -13,6 +13,7 @@ import io.github.kadaferhidup.minibank.ledger.BankTransactionRepository;
 import io.github.kadaferhidup.minibank.ledger.LedgerService;
 import io.github.kadaferhidup.minibank.ledger.TransactionResponse;
 import io.github.kadaferhidup.minibank.ledger.TransactionType;
+import io.github.kadaferhidup.minibank.user.Role;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
@@ -151,6 +152,10 @@ public class MoneyMovementService {
     private static void requireCustomerActive(Account a) {
         if (a.isInternal()) {
             throw new ApiException(ErrorCode.ACCOUNT_NOT_FOUND, "Rekening tidak ditemukan");
+        }
+        // rekening milik teller (dibuat sebelum aturan ini ada) tidak boleh dilayani di meja teller
+        if (a.getOwner() != null && a.getOwner().getRole() == Role.ADMIN) {
+            throw new ApiException(ErrorCode.FORBIDDEN, "Rekening milik teller tidak bisa dilayani di meja teller");
         }
         if (!a.isActive()) {
             throw new ApiException(ErrorCode.ACCOUNT_NOT_ACTIVE, "Rekening sedang dibekukan atau ditutup");

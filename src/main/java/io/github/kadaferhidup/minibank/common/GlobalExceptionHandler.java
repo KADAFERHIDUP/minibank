@@ -7,6 +7,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
@@ -61,6 +62,20 @@ public class GlobalExceptionHandler {
     @ExceptionHandler({OptimisticLockingFailureException.class, PessimisticLockingFailureException.class})
     ProblemDetail concurrent(Exception ex) {
         log.warn("Bentrok update bersamaan: {}", ex.getMessage());
+        return problem(ErrorCode.CONCURRENT_UPDATE, "Data sedang diproses permintaan lain, silakan coba lagi");
+    }
+
+    /**
+     * Pelanggaran constraint database yang lolos dari pengecekan di kode, biasanya karena dua permintaan
+     * datang bersamaan (misalnya dua pendaftaran dengan email yang sama). Bukan error sistem: jawab 409.
+     */
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    ProblemDetail integrity(DataIntegrityViolationException ex) {
+        String cause = String.valueOf(ex.getMostSpecificCause().getMessage());
+        if (cause.contains("users_email_key")) {
+            return problem(ErrorCode.EMAIL_TAKEN, "Email sudah terdaftar");
+        }
+        log.warn("Bentrok data saat menyimpan: {}", cause);
         return problem(ErrorCode.CONCURRENT_UPDATE, "Data sedang diproses permintaan lain, silakan coba lagi");
     }
 

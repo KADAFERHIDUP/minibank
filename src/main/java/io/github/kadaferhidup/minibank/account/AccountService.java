@@ -11,6 +11,7 @@ import io.github.kadaferhidup.minibank.ledger.BankTransaction;
 import io.github.kadaferhidup.minibank.ledger.Direction;
 import io.github.kadaferhidup.minibank.ledger.LedgerEntry;
 import io.github.kadaferhidup.minibank.ledger.LedgerEntryRepository;
+import io.github.kadaferhidup.minibank.user.Role;
 import io.github.kadaferhidup.minibank.user.User;
 import io.github.kadaferhidup.minibank.user.UserRepository;
 import java.time.Clock;
@@ -56,8 +57,12 @@ public class AccountService {
     public Account open(User owner) {
         // kunci baris pemilik dulu: dua permintaan buka rekening yang bersamaan tidak boleh
         // sama-sama melihat "masih 2 rekening" lalu menembus batas
-        users.findByIdForUpdate(owner.getId())
+        User locked = users.findByIdForUpdate(owner.getId())
                 .orElseThrow(() -> new ApiException(ErrorCode.INVALID_CREDENTIALS, "Pengguna tidak ditemukan"));
+        // teller bisa setor tunai ke rekening mana pun, jadi tidak boleh punya rekening nasabah sendiri
+        if (locked.getRole() == Role.ADMIN) {
+            throw new ApiException(ErrorCode.FORBIDDEN, "Akun teller tidak bisa membuka rekening nasabah");
+        }
         if (accounts.countByOwnerId(owner.getId()) >= props.limits().maxAccountsPerUser()) {
             throw new ApiException(ErrorCode.ACCOUNT_LIMIT_REACHED,
                     "Maksimal " + props.limits().maxAccountsPerUser() + " rekening per nasabah");

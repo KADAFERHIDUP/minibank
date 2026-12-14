@@ -1,0 +1,30 @@
+name: Jaga database tetap aktif
+
+# Supabase paket gratis mem-pause project yang seminggu tidak dipakai, dan MiniBank lalu gagal start.
+# Tiap 3 hari workflow ini membangunkan aplikasi lewat /actuator/health; pemeriksaan kesehatan itu
+# ikut mengecek koneksi database, jadi database tercatat aktif.
+on:
+  schedule:
+    - cron: '17 1 */3 * *'
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Bangunkan aplikasi dan tunggu sampai sehat
+        env:
+          URL: https://minibank-465d7.containers.snapdeploy.app/actuator/health
+        run: |
+          for i in $(seq 1 15); do
+            body=$(curl -fsS --max-time 20 "$URL" || true)
+            if echo "$body" | grep -q '"status":"UP"'; then
+              echo "MiniBank dan database sehat"
+              exit 0
+            fi
+            echo "Percobaan $i: belum sehat, tunggu 20 detik"
+            sleep 20
+          done
+          echo "MiniBank tidak menjawab sehat. Cek apakah project Supabase di-pause."
+          exit 1

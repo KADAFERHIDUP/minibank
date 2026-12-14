@@ -57,6 +57,10 @@ minibank:
   pin:
     max-attempts: 3
     lock-duration: 15m
+  idempotency:
+    # kunci kirim ulang disimpan 30 hari lalu dihapus tiap malam pukul 02.30 WIB
+    retention: 30d
+    cleanup-cron: "0 30 2 * * *"
   login:
     max-failures: 5
     window: 15m

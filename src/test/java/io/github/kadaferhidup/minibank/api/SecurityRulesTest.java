@@ -140,6 +140,7 @@ class SecurityRulesTest extends IntegrationTest {
     private String forge(String subject, String issuer) {
         Instant now = Instant.now();
         JwtClaimsSet claims = JwtClaimsSet.builder().issuer(issuer).subject(subject).issuedAt(now)
+                .id(java.util.UUID.randomUUID().toString())
                 .expiresAt(now.plusSeconds(300)).claim("role", "CUSTOMER").build();
         return jwtEncoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims))
                 .getTokenValue();

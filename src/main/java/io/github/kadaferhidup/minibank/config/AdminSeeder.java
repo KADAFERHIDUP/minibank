@@ -55,7 +55,8 @@ public class AdminSeeder implements ApplicationRunner {
      * Aplikasi sengaja gagal start daripada membuat admin dengan password seperti "admin123".
      */
     static void requireStrong(String password) {
-        boolean ok = password.length() >= 10 && password.length() <= 72
+        boolean ok = password.length() >= 10
+                && password.getBytes(java.nio.charset.StandardCharsets.UTF_8).length <= 72
                 && password.chars().anyMatch(Character::isLetter)
                 && password.chars().anyMatch(Character::isDigit);
         if (!ok) {
